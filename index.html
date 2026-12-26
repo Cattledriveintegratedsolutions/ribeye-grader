@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ribeye Grader</title>
+<style>
+:root{--bg:#f4f1ea;--ink:#1d1b17;--mut:#6a645a;--card:#fff;--line:#d8d2c4;--acc:#8a1c1c;--acc2:#1f5f4a;--warn:#a65a00}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+body{padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));max-width:720px;margin:0 auto}
+h1{font-size:20px;margin:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header{margin-bottom:6px}
+.tag{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:10px;padding:1px 7px}
+input[type=text],input[type=number],select,textarea{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-width:0}
+#carcass{flex:1;min-width:140px}
+button,.btn{font:inherit;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+button:disabled{opacity:.4;cursor:default}
+button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#steps{display:flex;gap:4px;margin:6px 0;overflow-x:auto}
+#steps button{flex:1;min-width:58px;padding:6px 4px;font-size:13px;min-height:40px}
+#steps button.cur{background:var(--ink);color:#fff;border-color:var(--ink)}
+#hint{font-size:14px;color:var(--ink);background:#fff7df;border:1px solid #ecd9a0;border-radius:8px;padding:7px 10px;margin:4px 0 6px}
+#stagewrap{background:#222;border-radius:10px;overflow:hidden;line-height:0}
+#cv{touch-action:none;display:block;width:100%}
+#tools{display:flex;gap:6px;margin:6px 0;flex-wrap:wrap}
+#tools button{flex:1;min-width:52px;padding:6px 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
+.card h2{font-size:15px;margin:0 0 6px}
+.mut{color:var(--mut);font-size:13px}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+.big div{background:#f7f4ee;border-radius:10px;padding:8px 10px}
+.big b{display:block;font-size:26px;line-height:1.1}
+.big span{font-size:12px;color:var(--mut)}
+.grade b{color:var(--acc2)}
+label.f{display:block;font-size:13px;color:var(--mut);margin:8px 0 2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg{display:flex;gap:6px;margin:6px 0}.seg button{flex:1}
+input[type=range]{width:100%}
+.rec{display:flex;gap:10px;border-top:1px solid var(--line);padding:10px 0}
+.rec:first-child{border-top:0}
+.rec img{width:84px;height:84px;object-fit:cover;border-radius:8px;background:#ddd}
+.rec .b{flex:1;min-width:0}
+.rec .b button{min-height:36px;padding:4px 10px;font-size:14px;margin:4px 6px 0 0}
+#toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;z-index:9}
+#toast.show{opacity:.95}
+details summary{cursor:pointer;color:var(--mut);font-size:14px;padding:6px 0}
+ul.tips{margin:6px 0 0 18px;padding:0;font-size:14px}
+ul.tips li{margin:3px 0}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="row"><h1>Ribeye Grader</h1><span class="tag">house estimate, not USDA</span></div>
+  <div class="row" style="margin-top:6px">
+    <input type="text" id="carcass" placeholder="Carcass / tag ID" autocomplete="off">
+    <select id="side"><option value="">Side</option><option>L</option><option>R</option></select>
+  </div>
+</header>
+
+<nav id="steps">
+  <button data-s="photo">1 Photo</button>
+  <button data-s="cal">2 Scale</button>
+  <button data-s="trace">3 Trace</button>
+  <button data-s="fat">4 Fat</button>
+  <button data-s="res">5 Result</button>
+  <button data-s="rec">Saved</button>
+</nav>
+
+<div id="hint"></div>
+<div id="stagewrap"><canvas id="cv"></canvas></div>
+<div id="tools">
+  <button id="bMode" class="on" title="Place points or pan the photo with one finger">Place</button>
+  <button id="bZo">&minus;</button>
+  <button id="bZi">+</button>
+  <button id="bFit">Fit</button>
+  <button id="bUndo">Undo</button>
+  <button id="bClear">Clear</button>
+</div>
+
+<section id="p-photo" class="card">
+  <h2>Take the ribeye photo</h2>
+  <div class="row">
+    <button class="pri" id="bCam" style="flex:1">Take photo</button>
+    <button id="bGal" style="flex:1">Choose photo</button>
+  </div>
+  <input type="file" id="fileCam" accept="image/*" capture="environment" hidden>
+  <input type="file" id="fileGal" accept="image/*" hidden>
+  <ul class="tips">
+    <li>Lay the plastic grid flat on the cut surface so the whole eye and the big heavy box are inside the photo.</li>
+    <li>Shoot straight down from about 2 feet. Avoid glare from the cooler lights; tilt the phone slightly if the grid shines.</li>
+    <li>Wipe moisture off the grid so the dots stay sharp. Use the same distance and light for every ribeye.</li>
+  </ul>
+</section>
+
+<section id="p-cal" class="card hidden">
+  <h2>Set the scale</h2>
+  <div class="seg"><button id="mBox" class="on">Grid box (best)</button><button id="mScale">Two points</button></div>
+  <div id="calBoxHelp" class="mut">Tap the 4 corners of the largest heavy box (the 10 square inch box, 3.16 in on each side). Drag to line up the crosshair, then lift your finger.</div>
+  <div id="calScaleHelp" class="mut hidden">Tap two points a known distance apart, for example two inch marks on the grid ruler, then enter the distance.
+    <label class="f" for="scaleDist">Distance between the points (inches)</label>
+    <input type="number" id="scaleDist" value="3" step="0.1" min="0.1" inputmode="decimal">
+  </div>
+  <p id="calStatus" style="margin:8px 0 0;font-weight:600"></p>
+  <details><summary>Box size (change only for a different grid)</summary>
+    <div class="two"><div><label class="f" for="boxW">Width (in)</label><input type="number" id="boxW" value="3.162" step="0.001" inputmode="decimal"></div>
+    <div><label class="f" for="boxH">Height (in)</label><input type="number" id="boxH" value="3.162" step="0.001" inputmode="decimal"></div></div>
+    <button id="bShift" style="margin-top:8px">Rotate corner order</button>
+    <p class="mut">Grid is 10 dots per square inch, so the 10 box is 10 dots by 10 dots, 3.162 in square. A non-square box needs the right corner order.</p>
+  </details>
+  <button class="pri" id="bToTrace" style="width:100%;margin-top:8px" disabled>Next: trace the ribeye</button>
+</section>
+
+<section id="p-trace" class="card hidden">
+  <h2>Trace the ribeye muscle</h2>
+  <div class="row"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="freehand" style="width:20px;height:20px"> Freehand (drag around the edge)</label></div>
+  <p class="mut" style="margin:6px 0 0">Tap points around the edge of the eye muscle only. Leave out the fat cap and the small side muscles. Add a point at each bend. 25 to 40 points gives a good outline.</p>
+  <p id="traceStatus" style="margin:8px 0 0;font-weight:600"></p>
+  <button class="pri" id="bToFat" style="width:100%;margin-top:8px" disabled>Next: fat thickness</button>
+</section>
+
+<section id="p-fat" class="card hidden">
+  <h2>External fat thickness</h2>
+  <div class="seg"><button id="tFat" class="on">Fat thickness</button><button id="tGuide">3/4 guide (optional)</button></div>
+  <p class="mut" style="margin:4px 0">Fat is measured at three quarters of the way along the eye, starting from the chine (backbone) end. For the guide, tap the chine end of the eye, then the far end; a marker shows the 3/4 spot. Then tap the lean edge and the outer fat edge there.</p>
+  <p id="fatStatus" style="margin:8px 0 0;font-weight:600"></p>
+  <button class="pri" id="bToRes" style="width:100%;margin-top:8px" disabled>Next: results</button>
+</section>
+
+<section id="p-res" class="card hidden">
+  <div class="big">
+    <div><b id="rRea">-</b><span>Ribeye area, sq in</span></div>
+    <div><b id="rFat">-</b><span>Fat thickness, in</span></div>
+    <div><b id="rScore">-</b><span id="rDeg">Marbling estimate</span></div>
+    <div class="grade"><b id="rGrade">-</b><span>House grade estimate</span></div>
+  </div>
+  <div id="rYG" class="mut"></div>
+  <details open><summary>Marbling detector</summary>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="showFleck" checked style="width:20px;height:20px"> Show detected marbling (cyan) on the photo</label>
+    <label class="f" for="sens">Sensitivity (move right to count more as marbling)</label>
+    <input type="range" id="sens" min="-15" max="15" value="0">
+    <div id="rPct" class="mut"></div>
+    <p class="mut">Estimate comes from the share of the eye covered by white flecks. The default mapping was fitted to the 8 USDA reference photos (Slight to Very Abundant). Phone photos differ in light and color, so check it against ribeyes you can score by eye.</p>
+  </details>
+  <div class="two">
+    <div><label class="f" for="vDeg">Marbling you observe</label>
+      <select id="vDeg"><option value="">Not entered</option><option value="150">Practically Devoid</option><option value="250">Traces</option><option value="350">Slight</option><option value="450">Small</option><option value="550">Modest</option><option value="650">Moderate</option><option value="750">Slightly Abundant</option><option value="850">Moderately Abundant</option><option value="950">Abundant</option><option value="1000">Very Abundant</option></select></div>
+    <div><label class="f" for="vScore">Exact score (optional)</label><input type="number" id="vScore" placeholder="e.g. 520" inputmode="numeric" min="100" max="1000"></div>
+  </div>
+  <div class="two">
+    <div><label class="f" for="hcw">Hot carcass wt (lb)</label><input type="number" id="hcw" inputmode="decimal" placeholder="optional"></div>
+    <div><label class="f" for="kph">Kidney, pelvic, heart fat %</label><input type="number" id="kph" value="2.0" step="0.5" inputmode="decimal"></div>
+  </div>
+  <label class="f" for="notes">Notes</label>
+  <textarea id="notes" rows="2" style="width:100%" placeholder="Anything worth remembering about this carcass"></textarea>
+  <div class="row" style="margin-top:10px">
+    <button class="pri" id="bSave" style="flex:2">Save this ribeye</button>
+    <button id="bNext" style="flex:1">Next ribeye</button>
+  </div>
+</section>
+
+<section id="p-rec" class="card hidden">
+  <h2>Saved ribeyes</h2>
+  <div id="storeCount" style="font-weight:600;margin-bottom:4px"></div>
+  <div id="storeWarn" class="mut hidden" style="color:var(--warn)">This phone cannot keep saved records. Export the CSV after every ribeye.</div>
+  <div class="row" style="margin:6px 0">
+    <button id="bCsv" class="pri" style="flex:1">Download CSV</button>
+    <button id="bCopy" style="flex:1">Copy CSV</button>
+  </div>
+  <a id="mailCsv" class="btn" style="width:100%;margin-bottom:6px" href="#" target="_top">Email CSV to Brian</a>
+  <textarea id="csvBox" rows="6" class="hidden" readonly style="width:100%;font-size:12px"></textarea>
+  <div id="recList"></div>
+  <details><summary>Marbling calibration</summary>
+    <p class="mut">Save at least 3 ribeyes with a marbling score you entered (from the grader or your own eye). The fit changes how the photo estimate maps to a score.</p>
+    <div id="calInfo" class="mut"></div>
+    <div class="row" style="margin-top:6px"><button id="bFit2" style="flex:1">Fit from saved ribeyes</button><button id="bFitReset" style="flex:1">Reset</button></div>
+  </details>
+</section>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+var $=function(id){return document.getElementById(id)};
+var SQ10=Math.sqrt(10);
+var S={img:null,imgW:0,imgH:0,blob:null,step:'photo',cal:{mode:'box',pts:[],shift:0},H:null,poly:[],guide:[],fat:[],fatTarget:'fat',view:{k:1,ox:0,oy:0,fit:1},placeMode:true,an:null,tOff:0,cw:300,ch:400,dpr:1,placing:null};
+var cv=$('cv'),ctx=cv.getContext('2d');
+
+/* ---------- helpers ---------- */
+function toast(t){var el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(function(){el.classList.remove('show')},2600)}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function dist(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])}
+function fmt(v,d){return v==null||isNaN(v)?'-':v.toFixed(d)}
+function toScr(p){return [p[0]*S.view.k+S.view.ox,p[1]*S.view.k+S.view.oy]}
+function toImg(x,y){return [(x-S.view.ox)/S.view.k,(y-S.view.oy)/S.view.k]}
+
+/* ---------- geometry ---------- */
+function gauss(A,b){var n=b.length,M=A.map(function(r,i){return r.concat([b[i]])});
+  for(var c=0;c<n;c++){var p=c;for(var r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
+    if(Math.abs(M[p][c])<1e-12)return null;var t=M[c];M[c]=M[p];M[p]=t;
+    for(var r2=c+1;r2<n;r2++){var f=M[r2][c]/M[c][c];for(var k=c;k<=n;k++)M[r2][k]-=f*M[c][k]}}
+  var x=new Array(n);for(var r3=n-1;r3>=0;r3--){var s=M[r3][n];for(var k2=r3+1;k2<n;k2++)s-=M[r3][k2]*x[k2];x[r3]=s/M[r3][r3]}return x}
+function solveH(src,dst){var A=[],b=[];for(var i=0;i<4;i++){var x=src[i][0],y=src[i][1],u=dst[i][0],v=dst[i][1];
+  A.push([x,y,1,0,0,0,-x*u,-y*u]);b.push(u);A.push([0,0,0,x,y,1,-x*v,-y*v]);b.push(v)}
+  var h=gauss(A,b);return h?h.concat([1]):null}
+function applyH(H,p){var w=H[6]*p[0]+H[7]*p[1]+H[8];return [(H[0]*p[0]+H[1]*p[1]+H[2])/w,(H[3]*p[0]+H[4]*p[1]+H[5])/w]}
+function orderQuad(p){var cx=0,cy=0;p.forEach(function(q){cx+=q[0];cy+=q[1]});cx/=p.length;cy/=p.length;
+  return p.slice().sort(function(a,b){return Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx)})}
+function shoelace(pts){var a=0;for(var i=0;i<pts.length;i++){var p=pts[i],q=pts[(i+1)%pts.length];a+=p[0]*q[1]-q[0]*p[1]}return Math.abs(a)/2}
+function planeDist(a,b){var A=applyH(S.H,a),B=applyH(S.H,b);return Math.hypot(A[0]-B[0],A[1]-B[1])}
+function areaIn(poly){return shoelace(poly.map(function(p){return applyH(S.H,p)}))}
+function quadOK(q){var s=0,pos=0,neg=0;for(var i=0;i<4;i++){var a=q[i],b=q[(i+1)%4],c=q[(i+2)%4];var z=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);if(z>0)pos++;else neg++}return pos===4||neg===4}
+
+function computeH(){
+  S.H=null;S.calMsg='';var c=S.cal;
+  if(c.mode==='box'){
+    if(c.pts.length<4)return;
+    var q=orderQuad(c.pts),sh=((c.shift||0)%4+4)%4,qq=q.map(function(_,i){return q[(i+sh)%4]});
+    var W=parseFloat($('boxW').value)||SQ10,Hh=parseFloat($('boxH').value)||SQ10;
+    if(!quadOK(qq)||shoelace(qq)<1500){S.calMsg='Corners do not form a box. Undo and tap the 4 corners again.';return}
+    S.H=solveH(qq,[[0,0],[W,0],[W,Hh],[0,Hh]]);
+    if(!S.H)S.calMsg='Could not compute scale from those corners.';
+  }else{
+    if(c.pts.length<2)return;
+    var d=parseFloat($('scaleDist').value)||1,px=dist(c.pts[0],c.pts[1]);
+    if(px<10){S.calMsg='Points are too close together.';return}
+    var s=d/px;S.H=[s,0,0,0,s,0,0,0,1];
+  }
+}
+
+/* ---------- image loading ---------- */
+async function loadFile(file){
+  if(!file)return;
+  try{
+    var bmp;
+    try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}
+    catch(e){bmp=await new Promise(function(res,rej){var im=new Image();im.onload=function(){res(im)};im.onerror=rej;im.src=URL.createObjectURL(file)})}
+    var w0=bmp.width||bmp.naturalWidth,h0=bmp.height||bmp.naturalHeight,sc=Math.min(1,2400/Math.max(w0,h0));
+    var c=document.createElement('canvas');c.width=Math.round(w0*sc);c.height=Math.round(h0*sc);
+    c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+    S.img=c;S.imgW=c.width;S.imgH=c.height;
+    S.blob=await new Promise(function(r){c.toBlob(r,'image/jpeg',0.88)});
+    S.cal.pts=[];S.cal.shift=0;S.H=null;S.poly=[];S.guide=[];S.fat=[];S.an=null;S.tOff=0;$('sens').value=0;
+    fitView();goStep('cal');
+  }catch(e){toast('Could not open that photo')}
+}
+
+/* ---------- canvas ---------- */
+function resizeCanvas(){
+  var w=Math.max(260,$('stagewrap').getBoundingClientRect().width||300);
+  var h=Math.round(Math.min(window.innerHeight*0.56,w*1.2));
+  var dpr=window.devicePixelRatio||1;
+  cv.style.height=h+'px';cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  S.cw=w;S.ch=h;S.dpr=dpr;if(S.img)fitView();draw()}
+function fitView(){
+  var k=Math.min(S.cw/S.imgW,S.ch/S.imgH);
+  S.view.fit=k;S.view.k=k;S.view.ox=(S.cw-S.imgW*k)/2;S.view.oy=(S.ch-S.imgH*k)/2;draw()}
+function zoomAt(f,x,y){var v=S.view,k=clamp(v.k*f,v.fit*0.8,v.fit*14);f=k/v.k;v.ox=x-(x-v.ox)*f;v.oy=y-(y-v.oy)*f;v.k=k;draw()}
+
+function circ(x,y,r,fill,stroke){ctx.beginPath();ctx.arc(x,y,r,0,7);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}}
+function lbl(t,x,y,col){ctx.font='bold 13px sans-serif';ctx.lineWidth=3;ctx.strokeStyle='#000';ctx.strokeText(t,x,y);ctx.fillStyle=col||'#fff';ctx.fillText(t,x,y)}
+function line(pts,col,w,close){if(pts.length<2)return;ctx.beginPath();pts.forEach(function(p,i){var s=toScr(p);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});if(close)ctx.closePath();ctx.strokeStyle=col;ctx.lineWidth=w;ctx.lineJoin='round';ctx.stroke()}
+
+function draw(){
+  ctx.setTransform(S.dpr,0,0,S.dpr,0,0);
+  ctx.fillStyle='#222';ctx.fillRect(0,0,S.cw,S.ch);
+  if(!S.img){ctx.fillStyle='#aaa';ctx.font='15px sans-serif';ctx.textAlign='center';ctx.fillText('Take or choose a ribeye photo',S.cw/2,S.ch/2);ctx.textAlign='left';return}
+  var v=S.view;ctx.save();ctx.translate(v.ox,v.oy);ctx.scale(v.k,v.k);ctx.imageSmoothingQuality='high';ctx.drawImage(S.img,0,0);
+  if(S.step==='res'&&$('showFleck').checked&&S.an&&S.an.ov)ctx.drawImage(S.an.ov,S.an.bx,S.an.by,S.an.bw,S.an.bh);
+  ctx.restore();
+  /* calibration */
+  var cp=S.cal.pts;
+  if(cp.length){
+    if(S.cal.mode==='box'&&cp.length===4){line(orderQuad(cp),'#00d8ff',2,true)}
+    else if(S.cal.mode==='scale'&&cp.length===2){line(cp,'#00d8ff',2)}
+    cp.forEach(function(p,i){var s=toScr(p);circ(s[0],s[1],6,'rgba(0,216,255,.35)','#00d8ff');lbl(String(i+1),s[0]+8,s[1]-8,'#00d8ff')})}
+  /* trace */
+  if(S.poly.length){
+    if(S.poly.length>2){ctx.beginPath();S.poly.forEach(function(p,i){var s=toScr(p);i?ctx.lineTo(s[0],s[1]):ctx.moveTo(s[0],s[1])});ctx.closePath();ctx.fillStyle='rgba(255,230,0,.13)';ctx.fill()}
+    line(S.poly,'#ffe600',2,S.poly.length>2);
+    if(S.poly.length<80)S.poly.forEach(function(p){var s=toScr(p);circ(s[0],s[1],3,'#ffe600')})}
+  /* guide */
+  if(S.guide.length){S.guide.forEach(function(p,i){var s=toScr(p);circ(s[0],s[1],5,'rgba(255,0,200,.4)','#ff00c8');lbl(i?'far end':'chine end',s[0]+8,s[1]-8,'#ff7be6')});
+    if(S.guide.length===2){line(S.guide,'#ff00c8',1.5);var g=S.guide,m=[g[0][0]+(g[1][0]-g[0][0])*.75,g[0][1]+(g[1][1]-g[0][1])*.75],ms=toScr(m);circ(ms[0],ms[1],7,null,'#ff00c8');lbl('3/4',ms[0]+9,ms[1]+4,'#ff7be6')}}
+  /* fat */
+  if(S.fat.length){S.fat.forEach(function(p){var s=toScr(p);circ(s[0],s[1],5,'rgba(255,60,60,.5)','#ff3c3c')});if(S.fat.length===2)line(S.fat,'#ff3c3c',2.5)}
+  /* placing crosshair + loupe */
+  if(S.placing){var pl=S.placing;ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(pl.x-14,pl.y);ctx.lineTo(pl.x+14,pl.y);ctx.moveTo(pl.x,pl.y-14);ctx.lineTo(pl.x,pl.y+14);ctx.stroke();circ(pl.x,pl.y,3,null,'#ff0');
+    var R=52,cx=pl.x<S.cw/2?S.cw-R-8:R+8,cy=R+8,ip=toImg(pl.x,pl.y),z=3,half=R/(S.view.k*z);
+    ctx.save();ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.clip();ctx.fillStyle='#000';ctx.fillRect(cx-R,cy-R,2*R,2*R);
+    ctx.drawImage(S.img,ip[0]-half,ip[1]-half,2*half,2*half,cx-R,cy-R,2*R,2*R);ctx.restore();
+    circ(cx,cy,R,null,'#fff');ctx.strokeStyle='#ff0';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(cx-10,cy);ctx.lineTo(cx+10,cy);ctx.moveTo(cx,cy-10);ctx.lineTo(cx,cy+10);ctx.stroke()}
+}
+
+/* ---------- pointer handling ---------- */
+var PT={},gest=null,lastFree=null;
+function targetKind(){return S.step==='cal'?'cal':S.step==='trace'?'trace':S.step==='fat'?(S.fatTarget==='guide'?'guide':'fat'):null}
+function tpoint(p){return {x:p.x,y:p.y+(p.type==='touch'?-52:0)}}
+cv.addEventListener('pointerdown',function(e){
+  e.preventDefault();if(!S.img)return;try{cv.setPointerCapture(e.pointerId)}catch(_){}
+  var r=cv.getBoundingClientRect();
+  PT[e.pointerId]={x:e.clientX-r.left,y:e.clientY-r.top,type:e.pointerType,px:e.clientX-r.left,py:e.clientY-r.top};
+  var ids=Object.keys(PT);
+  if(ids.length===2){S.placing=null;var a=PT[ids[0]],b=PT[ids[1]];gest={d:Math.hypot(a.x-b.x,a.y-b.y)||1,k:S.view.k,mx:(a.x+b.x)/2,my:(a.y+b.y)/2,ox:S.view.ox,oy:S.view.oy}}
+  else if(ids.length===1&&S.placeMode&&targetKind()){S.placing=tpoint(PT[e.pointerId]);lastFree=null;
+    if(targetKind()==='trace'&&$('freehand').checked){freeAdd(S.placing)}}
+  draw()});
+cv.addEventListener('pointermove',function(e){
+  var p=PT[e.pointerId];if(!p)return;e.preventDefault();var r=cv.getBoundingClientRect();
+  var nx=e.clientX-r.left,ny=e.clientY-r.top,dx=nx-p.x,dy=ny-p.y;p.x=nx;p.y=ny;
+  var ids=Object.keys(PT);
+  if(ids.length===2&&gest){var a=PT[ids[0]],b=PT[ids[1]],d=Math.hypot(a.x-b.x,a.y-b.y)||1,mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+    var v=S.view,k=clamp(gest.k*d/gest.d,v.fit*0.8,v.fit*14),ix=(gest.mx-gest.ox)/gest.k,iy=(gest.my-gest.oy)/gest.k;
+    v.k=k;v.ox=mx-ix*k;v.oy=my-iy*k;draw()}
+  else if(ids.length===1){
+    if(S.placing){S.placing=tpoint(p);if(targetKind()==='trace'&&$('freehand').checked)freeAdd(S.placing);draw()}
+    else{S.view.ox+=dx;S.view.oy+=dy;draw()}}});
+function endPtr(e){
+  var p=PT[e.pointerId];if(!p)return;var n=Object.keys(PT).length;delete PT[e.pointerId];
+  if(n===1&&S.placing){var pl=S.placing;S.placing=null;
+    if(!(targetKind()==='trace'&&$('freehand').checked)&&e.type==='pointerup')addPoint(toImg(pl.x,pl.y));
+    lastFree=null;draw()}
+  if(Object.keys(PT).length<2)gest=null}
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
+cv.addEventListener('wheel',function(e){e.preventDefault();var r=cv.getBoundingClientRect();zoomAt(e.deltaY<0?1.2:1/1.2,e.clientX-r.left,e.clientY-r.top)},{passive:false});
+function freeAdd(pl){var ip=toImg(pl.x,pl.y);if(ip[0]<0||ip[1]<0||ip[0]>S.imgW||ip[1]>S.imgH)return;
+  if(lastFree){var a=toScr(lastFree);if(Math.hypot(a[0]-pl.x,a[1]-pl.y)<9)return}
+  S.poly.push(ip);lastFree=ip;update()}
+
+function addPoint(p){
+  if(p[0]<0||p[1]<0||p[0]>S.imgW||p[1]>S.imgH)return;
+  var k=targetKind();
+  if(k==='cal'){var max=S.cal.mode==='box'?4:2;if(S.cal.pts.length>=max){toast('Scale already set. Undo to move a point.');return}S.cal.pts.push(p)}
+  else if(k==='trace')S.poly.push(p);
+  else if(k==='guide'){if(S.guide.length>=2)S.guide=[];S.guide.push(p)}
+  else if(k==='fat'){if(S.fat.length>=2)S.fat=[];S.fat.push(p)}
+  update()}
+
+/* ---------- steps ---------- */
+var HINTS={photo:'Step 1. Take a photo with the grid on the cut ribeye.',
+ cal:'Step 2. Tap the 4 corners of the big heavy box. Drag to line up the crosshair, then lift.',
+ trace:'Step 3. Outline the eye muscle. Pinch to zoom, drag with two fingers to move.',
+ fat:'Step 4. Tap the lean edge, then the outer fat edge, at the 3/4 point.',
+ res:'Step 5. Check the numbers, then save.',rec:''};
+function goStep(s){
+  S.step=s;S.placing=null;
+  ['photo','cal','trace','fat','res','rec'].forEach(function(n){$('p-'+n).classList.toggle('hidden',n!==s)});
+  Array.prototype.forEach.call(document.querySelectorAll('#steps button'),function(b){b.classList.toggle('cur',b.dataset.s===s)});
+  var vis=s!=='rec';$('stagewrap').classList.toggle('hidden',!vis);$('tools').classList.toggle('hidden',!vis);$('hint').classList.toggle('hidden',!vis);
+  $('hint').textContent=HINTS[s]||'';
+  if(s==='res'){analyze();classify()}
+  if(s==='rec')renderRecs();
+  update();if(vis)setTimeout(resizeCanvas,0)}
+Array.prototype.forEach.call(document.querySelectorAll('#steps button'),function(b){b.addEventListener('click',function(){var s=b.dataset.s;if(b.disabled)return;goStep(s)})});
+
+function update(){
+  computeH();
+  var haveImg=!!S.img,haveH=!!S.H,havePoly=S.poly.length>=3,haveFat=S.fat.length===2;
+  var nb=document.querySelectorAll('#steps button');
+  var en={photo:true,cal:haveImg,trace:haveImg&&haveH,fat:haveImg&&haveH&&havePoly,res:haveImg&&haveH&&havePoly,rec:true};
+  Array.prototype.forEach.call(nb,function(b){b.disabled=!en[b.dataset.s]});
+  /* cal status */
+  var cs='';
+  if(S.cal.mode==='box'){cs='Corners tapped: '+S.cal.pts.length+' of 4';if(S.H){var q=orderQuad(S.cal.pts);var w=planeDistQ(q);cs='Scale set. Box edges read back as '+w}}
+  else{cs='Points tapped: '+S.cal.pts.length+' of 2';if(S.H)cs='Scale set: '+fmt(1/ (S.H[0])  ,0)+' pixels per inch'}
+  if(S.calMsg)cs=S.calMsg;
+  $('calStatus').textContent=cs;
+  $('bToTrace').disabled=!haveH;
+  /* trace status */
+  $('traceStatus').textContent=S.poly.length+' points'+(havePoly&&haveH?'. Ribeye area: '+fmt(areaIn(S.poly),2)+' sq in':'');
+  $('bToFat').disabled=!(havePoly&&haveH);
+  /* fat status */
+  var fs='';
+  if(S.fat.length===2&&haveH)fs='Fat thickness: '+fmt(planeDist(S.fat[0],S.fat[1]),2)+' in';else fs='Fat points tapped: '+S.fat.length+' of 2';
+  $('fatStatus').textContent=fs;
+  $('bToRes').disabled=!(haveH&&havePoly);
+  if(S.step==='res')renderResults();
+  draw()}
+function planeDistQ(q){var d=[];for(var i=0;i<4;i++)d.push(planeDist(q[i],q[(i+1)%4]));return d.map(function(x){return x.toFixed(2)}).join(', ')+' in'}
+
+/* ---------- marbling ---------- */
+function getMCal(){try{var j=JSON.parse(localStorage.getItem('rg_mcal')||'null');if(j&&isFinite(j.a)&&isFinite(j.b))return j}catch(e){}return {a:-19,b:33.7}}
+function erode(m,w,h,r){var t=new Uint8Array(m.length),o=new Uint8Array(m.length);
+  for(var y=0;y<h;y++){var row=y*w;for(var x=0;x<w;x++){var ok=1;for(var d=-r;d<=r;d++){var xx=x+d;if(xx<0||xx>=w||!m[row+xx]){ok=0;break}}t[row+x]=ok}}
+  for(var x2=0;x2<w;x2++){for(var y2=0;y2<h;y2++){var ok2=1;for(var d2=-r;d2<=r;d2++){var yy=y2+d2;if(yy<0||yy>=h||!t[yy*w+x2]){ok2=0;break}}o[y2*w+x2]=ok2}}
+  return o}
+/* feature = min(R,G,B)/max(R,G,B): white fat is high, red lean is low. Default score map fitted to 8 USDA reference photos (Slight 0 to Very Abundant 0). */
+function otsu(hist,n){var sum=0,i;for(i=0;i<hist.length;i++)sum+=i*hist[i];var sB=0,wB=0,mx=-1,thr=0;
+  for(i=0;i<hist.length;i++){wB+=hist[i];if(!wB)continue;var wF=n-wB;if(!wF)break;sB+=i*hist[i];var mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>mx){mx=v;thr=i}}
+  return (thr+1)/hist.length*1.2}
+function analyze(){
+  S.an=null;if(S.poly.length<3||!S.img)return;
+  var xs=S.poly.map(function(p){return p[0]}),ys=S.poly.map(function(p){return p[1]});
+  var bx=Math.max(0,Math.floor(Math.min.apply(0,xs))),by=Math.max(0,Math.floor(Math.min.apply(0,ys)));
+  var bx2=Math.min(S.imgW,Math.ceil(Math.max.apply(0,xs))),by2=Math.min(S.imgH,Math.ceil(Math.max.apply(0,ys)));
+  var bw=bx2-bx,bh=by2-by;if(bw<20||bh<20)return;
+  var sc=Math.min(1,700/Math.max(bw,bh)),tw=Math.max(8,Math.round(bw*sc)),th=Math.max(8,Math.round(bh*sc));
+  var t=document.createElement('canvas');t.width=tw;t.height=th;var tc=t.getContext('2d',{willReadFrequently:true});tc.drawImage(S.img,bx,by,bw,bh,0,0,tw,th);
+  var px=tc.getImageData(0,0,tw,th).data;
+  var m=document.createElement('canvas');m.width=tw;m.height=th;var mc=m.getContext('2d',{willReadFrequently:true});
+  mc.fillStyle='#fff';mc.beginPath();S.poly.forEach(function(p,i){var x=(p[0]-bx)*sc,y=(p[1]-by)*sc;i?mc.lineTo(x,y):mc.moveTo(x,y)});mc.closePath();mc.fill();
+  var md=mc.getImageData(0,0,tw,th).data,mask=new Uint8Array(tw*th),i;
+  for(i=0;i<tw*th;i++)mask[i]=md[i*4+3]>127?1:0;
+  mask=erode(mask,tw,th,Math.max(2,Math.round(0.02*Math.max(tw,th))));
+  var q=new Float32Array(tw*th),valid=new Uint8Array(tw*th),hist=new Uint32Array(64),nv=0;
+  for(i=0;i<tw*th;i++){if(!mask[i])continue;var r=px[i*4],g=px[i*4+1],b=px[i*4+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+    if(mx<60||r<50||mn>245)continue;var qq=Math.min(1.19,mn/(mx+1));q[i]=qq;valid[i]=1;hist[Math.floor(qq/1.2*64)]++;nv++}
+  if(nv<200){S.an=null;return}
+  S.an={bx:bx,by:by,bw:bw,bh:bh,tw:tw,th:th,q:q,valid:valid,nv:nv,T0:clamp(otsu(hist,nv),0.3,0.7)}}
+function classify(){
+  var a=S.an;if(!a)return;var T=a.T0+S.tOff,f=0,oc=a.ov||(a.ov=document.createElement('canvas'));
+  oc.width=a.tw;oc.height=a.th;var o=oc.getContext('2d'),id=o.createImageData(a.tw,a.th),d=id.data;
+  for(var i=0;i<a.tw*a.th;i++){if(a.valid[i]&&a.q[i]>T){f++;d[i*4]=0;d[i*4+1]=220;d[i*4+2]=255;d[i*4+3]=190}}
+  o.putImageData(id,0,0);a.pct=f/a.nv*100;a.T=T}
+var DEG=[[100,'Practically Devoid'],[200,'Traces'],[300,'Slight'],[400,'Small'],[500,'Modest'],[600,'Moderate'],[700,'Slightly Abundant'],[800,'Moderately Abundant'],[900,'Abundant'],[1000,'Very Abundant']];
+function degName(s){var n=DEG[0][1];DEG.forEach(function(d){if(s>=d[0])n=d[1]});return n+' '+String(Math.floor(s%100)).padStart(2,'0')}
+function gradeName(s){return s>=700?'Prime':s>=600?'High Choice':s>=500?'Average Choice':s>=400?'Low Choice':s>=300?'Select':'Standard'}
+function compute(){
+  var R={rea:null,fat:null,pct:null,score:null,degree:'',grade:'',yg:null};
+  if(S.H&&S.poly.length>=3)R.rea=areaIn(S.poly);
+  if(S.H&&S.fat.length===2)R.fat=planeDist(S.fat[0],S.fat[1]);
+  if(S.an&&S.an.pct!=null){var c=getMCal();R.pct=S.an.pct;R.score=clamp(c.a+c.b*R.pct,100,1000);R.degree=degName(R.score);R.grade=gradeName(R.score)}
+  var hcw=parseFloat($('hcw').value),kph=parseFloat($('kph').value);
+  if(R.rea!=null&&R.fat!=null&&hcw>0&&isFinite(kph))R.yg=2.5+2.5*R.fat+0.2*kph+0.0038*hcw-0.32*R.rea;
+  return R}
+function renderResults(){
+  var R=compute();
+  $('rRea').textContent=fmt(R.rea,1);$('rFat').textContent=fmt(R.fat,2);
+  $('rScore').textContent=R.score==null?'-':Math.round(R.score);
+  $('rDeg').textContent=R.score==null?'Marbling estimate':R.degree;
+  $('rGrade').textContent=R.grade||'-';
+  $('rYG').textContent=R.yg!=null?'Estimated yield grade: '+R.yg.toFixed(1)+' (uses the fat and area above)':'Enter hot carcass weight for a yield grade estimate.';
+  $('rPct').textContent=S.an?('Flecks cover '+fmt(S.an.pct,1)+'% of the eye (threshold '+S.an.T.toFixed(2)+')'):'Trace the eye to estimate marbling.'}
+
+/* ---------- records ---------- */
+var DB=null,MEM=[];
+function lsGet(){try{return JSON.parse(localStorage.getItem('rg_recs')||'[]')}catch(e){return []}}
+function lsPut(rec){try{var a=lsGet().filter(function(r){return r.id!==rec.id}),c=Object.assign({},rec);delete c.photo;a.push(c);localStorage.setItem('rg_recs',JSON.stringify(a))}catch(e){}}
+function lsDel(id){try{localStorage.setItem('rg_recs',JSON.stringify(lsGet().filter(function(r){return r.id!==id})))}catch(e){}}
+function openDB(){return new Promise(function(res){try{var rq=indexedDB.open('ribeye-grader',1);rq.onupgradeneeded=function(){rq.result.createObjectStore('rec',{keyPath:'id',autoIncrement:true})};rq.onsuccess=function(){DB=rq.result;res(true)};rq.onerror=function(){res(false)}}catch(e){res(false)}})}
+function cloudAll(){return new Promise(function(res){if(!CDB)return res([]);var done=false,t=setTimeout(function(){if(!done){done=true;res([])}},8000);
+  try{CDB.collection('ribeyes').get().then(function(sn){if(done)return;done=true;clearTimeout(t);res(sn.docs.map(function(d){var x=d.data(),r=Object.assign({},x);try{r.poly=JSON.parse(x.polyJ||'[]');r.fatPts=JSON.parse(x.fatJ||'[]');r.guide=JSON.parse(x.guideJ||'[]');r.cal=JSON.parse(x.calJ||'{}')}catch(e){}r.cloud=true;return r}))}).catch(function(e){if(!done){done=true;clearTimeout(t);cloudErr=String(e&&e.message||e);res([])}})}catch(e){clearTimeout(t);res([])}})}
+function dbAll(){return new Promise(async function(res){var cl=await cloudAll();function merge(a){var ids={},uids={};a.forEach(function(r){ids[r.id]=1;if(r.uid)uids[r.uid]=1});[lsGet(),MEM].forEach(function(src){src.forEach(function(r){if(r.uid?!uids[r.uid]:!ids[r.id]){a.push(r);if(r.uid)uids[r.uid]=1;ids[r.id]=1}})});
+    cl.forEach(function(r){if(!uids[r.uid]){r.id=r.id!=null?r.id:'c'+r.uid;a.push(r);uids[r.uid]=1}else{a.forEach(function(x){if(x.uid===r.uid&&!x.photoId)x.photoId=r.photoId})}});return a}if(!DB)return res(merge([]));try{var r=DB.transaction('rec').objectStore('rec').getAll();r.onsuccess=function(){res(merge(r.result))};r.onerror=function(){res([])}}catch(e){res([])}})}
+function newUid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function nextId(){var m=0;MEM.forEach(function(r){m=Math.max(m,r.id)});lsGet().forEach(function(r){m=Math.max(m,r.id)});return m+1}
+function dbPut(rec){return new Promise(function(res){MEM.push(rec);if(!DB){rec.id=rec.id||nextId();lsPut(rec);return res(rec.id)}try{var r=DB.transaction('rec','readwrite').objectStore('rec').put(rec);r.onsuccess=function(){rec.id=r.result;lsPut(rec);res(r.result)};r.onerror=function(){rec.id=rec.id||nextId();lsPut(rec);res(rec.id)}}catch(e){rec.id=rec.id||nextId();lsPut(rec);res(rec.id)}})}
+function dbDel(id,uid){lsDel(id);if(CDB&&uid){try{CDB.doc('ribeyes/'+uid).delete()}catch(e){}}return new Promise(function(res){MEM=MEM.filter(function(r){return r.id!==id});if(!DB){MEM=MEM.filter(function(r){return r.id!==id});return res()}try{var r=DB.transaction('rec','readwrite').objectStore('rec').delete(id);r.onsuccess=r.onerror=function(){res()}}catch(e){res()}})}
+
+async function cloudSave(rec){
+  if(!CDB){cloudErr='not available in this viewer';return false}
+  try{
+    var photoId=null;
+    if(rec.photo&&CAS){try{var u=await CAS.upload(rec.photo);photoId=u.id}catch(e){cloudErr='photo upload: '+(e&&e.message||e)}}
+    var d={uid:rec.uid,carcass:rec.carcass,side:rec.side,ts:rec.ts,rea:rec.rea,fat:rec.fat,pct:rec.pct,score:rec.score,degree:rec.degree,grade:rec.grade,vScore:rec.vScore,vDegSel:rec.vDegSel,hcw:rec.hcw,kph:rec.kph,yg:rec.yg,notes:rec.notes,tOff:rec.tOff,imgW:rec.imgW,imgH:rec.imgH,photoId:photoId,polyJ:JSON.stringify(rec.poly),fatJ:JSON.stringify(rec.fatPts),guideJ:JSON.stringify(rec.guide),calJ:JSON.stringify(rec.cal)};
+    Object.keys(d).forEach(function(k){if(d[k]===undefined)d[k]=null});
+    await CDB.doc('ribeyes/'+rec.uid).set(d);rec.photoId=photoId;rec.cloud=true;lsPut(rec);return true
+  }catch(e){cloudErr=String(e&&e.message||e);return false}}
+async function saveRec(){
+  if(!S.img||!S.H||S.poly.length<3){toast('Finish the trace first');return}
+  var R=compute(),rec={uid:newUid(),carcass:$('carcass').value.trim(),side:$('side').value,ts:new Date().toISOString(),
+    rea:R.rea,fat:R.fat,pct:R.pct,score:R.score,degree:R.degree,grade:R.grade,
+    vScore:$('vScore').value?parseFloat($('vScore').value):($('vDeg').value?parseFloat($('vDeg').value):null),
+    vDegSel:$('vDeg').value,hcw:parseFloat($('hcw').value)||null,kph:parseFloat($('kph').value)||null,yg:R.yg,notes:$('notes').value.trim(),
+    poly:S.poly,cal:{mode:S.cal.mode,pts:S.cal.pts,shift:S.cal.shift,boxW:$('boxW').value,boxH:$('boxH').value,dist:$('scaleDist').value},
+    fatPts:S.fat,guide:S.guide,tOff:S.tOff,imgW:S.imgW,imgH:S.imgH,photo:S.blob};
+  var id=await dbPut(rec);
+  if(id==null){toast('Could not save on this phone. Use Copy CSV.');return}
+  var cok=await cloudSave(rec),n=(await dbAll()).length;
+  toast(cok?'Saved ribeye #'+id+' to the cloud and this phone. '+n+' total.':'Saved on this phone only ('+n+'). Cloud backup failed: '+(cloudErr||'unavailable')+'. Export the CSV now.');
+  var c=await makeCsv();saveFile('ribeye_records_'+new Date().toISOString().slice(0,10)+'.csv',c);
+}
+function csvCell(v){if(v==null)return '';v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+async function makeCsv(){
+  var rows=await dbAll(),h=['record','carcass_id','side','date_time','ribeye_area_sq_in','fat_thickness_in','marbling_fleck_pct','marbling_score_est','marbling_degree_est','house_grade_est','marbling_score_observed','hot_carcass_wt_lb','kph_pct','yield_grade_est','notes'];
+  var out=[h.join(',')];
+  rows.forEach(function(r){out.push([r.id,r.carcass,r.side,r.ts,r.rea!=null?r.rea.toFixed(2):'',r.fat!=null?r.fat.toFixed(2):'',r.pct!=null?r.pct.toFixed(2):'',r.score!=null?Math.round(r.score):'',r.degree,r.grade,r.vScore!=null?r.vScore:'',r.hcw,r.kph,r.yg!=null?r.yg.toFixed(2):'',r.notes].map(csvCell).join(','))});
+  return out.join('\n')}
+var DL=null,CDB=null,CAS=null,cloudErr='';
+try{if(window.claude&&claude.use){claude.use('db').then(function(d){CDB=d}).catch(function(){});claude.use('assets').then(function(d){CAS=d}).catch(function(){})}}catch(e){}
+try{if(window.claude&&claude.use)claude.use('downloads').then(function(d){DL=d}).catch(function(){})}catch(e){}
+async function saveFile(name,data){
+  if(!DL){
+    try{var bl=data instanceof Blob?data:new Blob([data],{type:'text/csv'}),u=URL.createObjectURL(bl),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);toast('Saved '+name);return true}
+    catch(e){toast('Download failed. Use Email CSV or Copy CSV.');return false}}
+  try{await DL.save({filename:name,data:data});toast('Saved '+name);return true}
+  catch(e){toast(e&&e.code==='declined'?'Download cancelled':'Download failed ('+((e&&e.code)||'error')+')');return false}}
+async function annotate(rec){
+  if(!rec.photo&&rec.photoId){var rs=await fetch('/_blob/'+rec.photoId);rec.photo=await rs.blob()}
+  var bmp=await createImageBitmap(rec.photo),c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;var x=c.getContext('2d');x.drawImage(bmp,0,0);
+  var lw=Math.max(3,c.width/450);x.lineJoin='round';
+  function path(pts,close){x.beginPath();pts.forEach(function(p,i){i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])});if(close)x.closePath()}
+  if(rec.cal&&rec.cal.pts&&rec.cal.pts.length>=2){x.strokeStyle='#00d8ff';x.lineWidth=lw;path(rec.cal.pts.length===4?orderQuad(rec.cal.pts):rec.cal.pts,rec.cal.pts.length===4);x.stroke()}
+  if(rec.poly&&rec.poly.length>2){path(rec.poly,true);x.fillStyle='rgba(255,230,0,.12)';x.fill();x.strokeStyle='#ffe600';x.lineWidth=lw;x.stroke()}
+  if(rec.fatPts&&rec.fatPts.length===2){x.strokeStyle='#ff3c3c';x.lineWidth=lw*1.3;path(rec.fatPts,false);x.stroke()}
+  var fs=Math.round(c.width/38),lines=[(rec.carcass||'No ID')+(rec.side?' '+rec.side:'')+'   '+rec.ts.slice(0,16).replace('T',' '),
+    'REA '+fmt(rec.rea,1)+' sq in   Fat '+fmt(rec.fat,2)+' in',
+    'Marbling est '+(rec.score!=null?Math.round(rec.score)+' '+rec.degree:'-')+'   '+(rec.grade||'-')+' (house estimate)'];
+  x.fillStyle='rgba(0,0,0,.62)';x.fillRect(0,0,c.width,fs*3.6);x.fillStyle='#fff';x.font='bold '+fs+'px sans-serif';x.textBaseline='top';
+  lines.forEach(function(t,i){x.fillText(t,fs*0.5,fs*(0.3+i*1.15))});
+  return new Promise(function(r){c.toBlob(r,'image/jpeg',0.9)})}
+
+var urls=[];
+async function renderRecs(){
+  urls.forEach(function(u){URL.revokeObjectURL(u)});urls=[];
+  $('storeWarn').classList.toggle('hidden',!!DB);var _n=(await dbAll()).length;$('storeCount').textContent=_n+' ribeye'+(_n===1?'':'s')+' stored on this phone'+(DB?'':' (limited storage: export after every ribeye)')+(CDB?'. Cloud backup is on.':'. Records are kept in this browser only: export or email the CSV after each ribeye.');
+  var rows=(await dbAll()).sort(function(a,b){return b.id-a.id}),box=$('recList');box.textContent='';
+  if(!rows.length){var p=document.createElement('p');p.className='mut';p.textContent='Nothing saved yet.';box.appendChild(p)}
+  rows.forEach(function(r){
+    var d=document.createElement('div');d.className='rec';
+    var im=document.createElement('img');if(r.photo){var u=URL.createObjectURL(r.photo);urls.push(u);im.src=u}else if(r.photoId){im.src='/_blob/'+r.photoId}d.appendChild(im);
+    var b=document.createElement('div');b.className='b';
+    var t=document.createElement('b');t.textContent='#'+r.id+'  '+(r.carcass||'No ID')+(r.side?' '+r.side:'');b.appendChild(t);
+    var s=document.createElement('div');s.className='mut';s.textContent='REA '+fmt(r.rea,1)+' sq in, fat '+fmt(r.fat,2)+' in, marbling '+(r.score!=null?Math.round(r.score):'-')+(r.grade?' ('+r.grade+')':'')+(r.vScore!=null?', observed '+r.vScore:'');b.appendChild(s);
+    var bp=document.createElement('button');bp.textContent='Save photo';bp.onclick=async function(){var bl=await annotate(r);saveFile((r.carcass||'ribeye')+'_'+r.id+'.jpg',bl)};b.appendChild(bp);
+    var bd=document.createElement('button');bd.textContent='Delete';bd.onclick=async function(){if(bd.dataset.sure){await dbDel(r.id,r.uid);renderRecs()}else{bd.dataset.sure=1;bd.textContent='Tap again to delete';setTimeout(function(){bd.dataset.sure='';bd.textContent='Delete'},3000)}};b.appendChild(bd);
+    d.appendChild(b);box.appendChild(d)});
+  var csv=await makeCsv(),body=csv.length>7000?csv.slice(0,7000)+'\n(cut off: use Download CSV or Copy CSV for the rest)':csv;
+  $('mailCsv').href='mailto:brian@cattledrivesolutions.com?subject='+encodeURIComponent('Ribeye records '+new Date().toISOString().slice(0,10))+'&body='+encodeURIComponent(body);
+  var c=getMCal();$('calInfo').textContent='Current mapping: score = '+c.a.toFixed(0)+' + '+c.b.toFixed(1)+' x fleck %'}
+async function fitCal(){
+  var rows=(await dbAll()).filter(function(r){return r.vScore!=null&&r.pct!=null});
+  if(rows.length<3){toast('Need 3 saved ribeyes with an observed score');return}
+  var n=rows.length,sx=0,sy=0,sxx=0,sxy=0;rows.forEach(function(r){sx+=r.pct;sy+=r.vScore;sxx+=r.pct*r.pct;sxy+=r.pct*r.vScore});
+  var den=n*sxx-sx*sx;if(Math.abs(den)<1e-9){toast('Ribeyes are too similar to fit');return}
+  var b=(n*sxy-sx*sy)/den,a=(sy-b*sx)/n;if(!(b>5)){toast('No clear trend yet. Add more varied ribeyes.');return}
+  try{localStorage.setItem('rg_mcal',JSON.stringify({a:a,b:b}))}catch(e){}
+  toast('Calibration updated from '+n+' ribeyes');renderRecs()}
+
+/* ---------- wiring ---------- */
+$('bCam').onclick=function(){$('fileCam').click()};$('bGal').onclick=function(){$('fileGal').click()};
+$('fileCam').onchange=function(){loadFile(this.files[0]);this.value=''};$('fileGal').onchange=function(){loadFile(this.files[0]);this.value=''};
+$('bMode').onclick=function(){S.placeMode=!S.placeMode;this.textContent=S.placeMode?'Place':'Pan';this.classList.toggle('on',S.placeMode);draw()};
+$('bZi').onclick=function(){zoomAt(1.5,S.cw/2,S.ch/2)};$('bZo').onclick=function(){zoomAt(1/1.5,S.cw/2,S.ch/2)};$('bFit').onclick=function(){if(S.img)fitView()};
+$('bUndo').onclick=function(){var k=targetKind();
+  if(k==='cal')S.cal.pts.pop();else if(k==='trace')S.poly.pop();else if(k==='guide')S.guide.pop();else if(k==='fat')S.fat.pop();update()};
+$('bClear').onclick=function(){var k=targetKind();
+  if(k==='cal')S.cal.pts=[];else if(k==='trace')S.poly=[];else if(k==='guide')S.guide=[];else if(k==='fat')S.fat=[];update()};
+function setMode(m){S.cal.mode=m;S.cal.pts=[];$('mBox').classList.toggle('on',m==='box');$('mScale').classList.toggle('on',m==='scale');
+  $('calBoxHelp').classList.toggle('hidden',m!=='box');$('calScaleHelp').classList.toggle('hidden',m!=='scale');update()}
+$('mBox').onclick=function(){setMode('box')};$('mScale').onclick=function(){setMode('scale')};
+$('bShift').onclick=function(){S.cal.shift=(S.cal.shift||0)+1;update()};
+['boxW','boxH','scaleDist'].forEach(function(id){$(id).addEventListener('input',update)});
+$('bToTrace').onclick=function(){goStep('trace')};$('bToFat').onclick=function(){goStep('fat')};$('bToRes').onclick=function(){goStep('res')};
+$('freehand').onchange=function(){lastFree=null};
+$('tFat').onclick=function(){S.fatTarget='fat';$('tFat').classList.add('on');$('tGuide').classList.remove('on')};
+$('tGuide').onclick=function(){S.fatTarget='guide';$('tGuide').classList.add('on');$('tFat').classList.remove('on')};
+$('sens').addEventListener('input',function(){S.tOff=(+this.value)/100;classify();renderResults();draw()});
+$('showFleck').onchange=draw;
+['hcw','kph'].forEach(function(id){$(id).addEventListener('input',renderResults)});
+$('bSave').onclick=saveRec;
+$('bNext').onclick=function(){S.img=null;S.blob=null;S.cal.pts=[];S.H=null;S.poly=[];S.guide=[];S.fat=[];S.an=null;S.tOff=0;$('sens').value=0;['vDeg','vScore','hcw','notes'].forEach(function(i){$(i).value=''});$('carcass').value='';$('side').value='';goStep('photo');draw()};
+$('bCsv').onclick=async function(){var c=await makeCsv();saveFile('ribeye_records_'+new Date().toISOString().slice(0,10)+'.csv',c)};
+$('bCopy').onclick=async function(){var c=await makeCsv(),box=$('csvBox');box.value=c;box.classList.remove('hidden');
+  try{await navigator.clipboard.writeText(c);toast('CSV copied')}catch(e){box.focus();box.select();toast('Select the text below and copy it')}};
+$('bFit2').onclick=fitCal;$('bFitReset').onclick=function(){try{localStorage.removeItem('rg_mcal')}catch(e){}toast('Calibration reset');renderRecs()};
+window.addEventListener('resize',resizeCanvas);
+openDB().then(function(){goStep('photo');resizeCanvas()});
+goStep('photo');resizeCanvas();
+window.__S=S;
+</script>
+</body>
+</html>
