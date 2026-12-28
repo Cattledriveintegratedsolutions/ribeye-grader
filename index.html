@@ -14,7 +14,7 @@ h1{font-size:20px;margin:0}
 header{margin-bottom:6px}
 .tag{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:10px;padding:1px 7px}
 input[type=text],input[type=number],select,textarea{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-width:0}
-#carcass{flex:1;min-width:140px}
+#carcass,#lotIn,#pick{flex:1;min-width:140px;width:100%}#pick{font-size:16px;padding:8px}
 button,.btn{font:inherit;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-align:center}
 button:disabled{opacity:.4;cursor:default}
 button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
@@ -56,7 +56,8 @@ ul.tips li{margin:3px 0}
 <header>
   <div class="row"><h1>Ribeye Grader</h1><span class="tag">house estimate, not USDA</span></div>
   <div class="row" style="margin-top:6px">
-    <input type="text" id="carcass" placeholder="Carcass / tag ID" autocomplete="off">
+    <select id="pick"></select>
+    <div id="otherBox" class="hidden" style="width:100%"><input type="text" id="carcass" placeholder="Visual tag, or 15-digit EID if no tag" autocomplete="off"><input type="text" id="lotIn" placeholder="Lot (for example 6218)" autocomplete="off" style="margin-top:6px"></div>
     <select id="side"><option value="">Side</option><option>L</option><option>R</option></select>
   </div>
 </header>
@@ -455,13 +456,25 @@ async function cloudSave(rec){
   try{
     var photoId=null;
     if(rec.photo&&CAS){try{var u=await CAS.upload(rec.photo);photoId=u.id}catch(e){cloudErr='photo upload: '+(e&&e.message||e)}}
-    var d={uid:rec.uid,carcass:rec.carcass,side:rec.side,ts:rec.ts,rea:rec.rea,fat:rec.fat,pct:rec.pct,score:rec.score,degree:rec.degree,grade:rec.grade,vScore:rec.vScore,vDegSel:rec.vDegSel,hcw:rec.hcw,kph:rec.kph,yg:rec.yg,notes:rec.notes,tOff:rec.tOff,imgW:rec.imgW,imgH:rec.imgH,photoId:photoId,polyJ:JSON.stringify(rec.poly),fatJ:JSON.stringify(rec.fatPts),guideJ:JSON.stringify(rec.guide),calJ:JSON.stringify(rec.cal)};
+    var d={uid:rec.uid,carcass:rec.carcass,eid:rec.eid,lot:rec.lot,idsrc:rec.idsrc,side:rec.side,ts:rec.ts,rea:rec.rea,fat:rec.fat,pct:rec.pct,score:rec.score,degree:rec.degree,grade:rec.grade,vScore:rec.vScore,vDegSel:rec.vDegSel,hcw:rec.hcw,kph:rec.kph,yg:rec.yg,notes:rec.notes,tOff:rec.tOff,imgW:rec.imgW,imgH:rec.imgH,photoId:photoId,polyJ:JSON.stringify(rec.poly),fatJ:JSON.stringify(rec.fatPts),guideJ:JSON.stringify(rec.guide),calJ:JSON.stringify(rec.cal)};
     Object.keys(d).forEach(function(k){if(d[k]===undefined)d[k]=null});
     await CDB.doc('ribeyes/'+rec.uid).set(d);rec.photoId=photoId;rec.cloud=true;lsPut(rec);return true
   }catch(e){cloudErr=String(e&&e.message||e);return false}}
+var ANIMALS=[["M2677","840003245870853","6218"],["M2779","840003245870906","6218"],["M2813","840003245870888","6218"],["N1612","840003236575042","6218"],["N1638","840003236575336","6218"],["N1739","840003236575317","6218"],["N1864","840003236575146","6218"],["N1922","840003236575047","6218"],["N1937","840003236575023","6218"],["N1942","840003236575310","6218"],["N2043","840003236575007","6218"],["N2091","840003236575292","6218"],["N2111","840003236575189","6218"],["N2112","840003236575345","6218"]];
+function curId(){var p=$('pick').value;if(p&&p!=='__other'){var a=ANIMALS[+p];return{tag:a[0],eid:a[1],lot:a[2],src:'list'}}
+  var t=$('carcass').value.trim(),l=$('lotIn').value.trim();return{tag:/^\d{15}$/.test(t)?'':t,eid:/^\d{15}$/.test(t)?t:'',lot:l,src:p==='__other'?'typed':''}}
+async function fillPick(keep){var done={};try{(await dbAll()).forEach(function(r){if(r.eid)done[r.eid]=1;if(r.carcass&&r.lot)done[r.lot+'|'+r.carcass]=1})}catch(e){}
+  var sel=$('pick'),cur=keep?sel.value:'';sel.innerHTML='<option value="">Pick the animal...</option>';
+  var idx=ANIMALS.map(function(a,i){return i}).sort(function(x,y){var dx=done[ANIMALS[x][1]]?1:0,dy=done[ANIMALS[y][1]]?1:0;return dx-dy||x-y});
+  idx.forEach(function(i){var a=ANIMALS[i],o=document.createElement('option');o.value=i;o.textContent=(done[a[1]]?'\u2713 done  ':'')+a[0]+'   (lot '+a[2]+', ...'+a[1].slice(-5)+')';sel.appendChild(o)});
+  var o2=document.createElement('option');o2.value='__other';o2.textContent='Not on the list - type tag or EID';sel.appendChild(o2);sel.value=cur;showOther()}
+function showOther(){$('otherBox').classList.toggle('hidden',$('pick').value!=='__other')}
+$('pick').onchange=showOther;
 async function saveRec(){
   if(!S.img||!S.H||S.poly.length<3){toast('Finish the trace first');return}
-  var R=compute(),rec={uid:newUid(),carcass:$('carcass').value.trim(),side:$('side').value,ts:new Date().toISOString(),
+  var R=compute(),ci=curId();
+  if(!ci.tag&&!ci.eid){toast('Pick the animal, or type its tag or EID');return}
+  var rec={uid:newUid(),carcass:ci.tag,eid:ci.eid,lot:ci.lot,idsrc:ci.src,side:$('side').value,ts:new Date().toISOString(),
     rea:R.rea,fat:R.fat,pct:R.pct,score:R.score,degree:R.degree,grade:R.grade,
     vScore:$('vScore').value?parseFloat($('vScore').value):($('vDeg').value?parseFloat($('vDeg').value):null),
     vDegSel:$('vDeg').value,hcw:parseFloat($('hcw').value)||null,kph:parseFloat($('kph').value)||null,yg:R.yg,notes:$('notes').value.trim(),
@@ -471,13 +484,13 @@ async function saveRec(){
   if(id==null){toast('Could not save on this phone. Use Copy CSV.');return}
   var cok=await cloudSave(rec),n=(await dbAll()).length;
   toast(cok?'Saved ribeye #'+id+' to the cloud and this phone. '+n+' total.':'Saved on this phone only ('+n+'). Cloud backup failed: '+(cloudErr||'unavailable')+'. Export the CSV now.');
-  var c=await makeCsv();saveFile('ribeye_records_'+new Date().toISOString().slice(0,10)+'.csv',c);
+  var c=await makeCsv();saveFile('ribeye_records_'+new Date().toISOString().slice(0,10)+'.csv',c);fillPick(true);
 }
 function csvCell(v){if(v==null)return '';v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
 async function makeCsv(){
-  var rows=await dbAll(),h=['record','carcass_id','side','date_time','ribeye_area_sq_in','fat_thickness_in','marbling_fleck_pct','marbling_score_est','marbling_degree_est','house_grade_est','marbling_score_observed','hot_carcass_wt_lb','kph_pct','yield_grade_est','notes'];
+  var rows=await dbAll(),h=['record','visual_tag','eid','lot','id_source','side','date_time','ribeye_area_sq_in','fat_thickness_in','marbling_fleck_pct','marbling_score_est','marbling_degree_est','house_grade_est','marbling_score_observed','hot_carcass_wt_lb','kph_pct','yield_grade_est','notes'];
   var out=[h.join(',')];
-  rows.forEach(function(r){out.push([r.id,r.carcass,r.side,r.ts,r.rea!=null?r.rea.toFixed(2):'',r.fat!=null?r.fat.toFixed(2):'',r.pct!=null?r.pct.toFixed(2):'',r.score!=null?Math.round(r.score):'',r.degree,r.grade,r.vScore!=null?r.vScore:'',r.hcw,r.kph,r.yg!=null?r.yg.toFixed(2):'',r.notes].map(csvCell).join(','))});
+  rows.forEach(function(r){out.push([r.id,r.carcass,r.eid,r.lot,r.idsrc,r.side,r.ts,r.rea!=null?r.rea.toFixed(2):'',r.fat!=null?r.fat.toFixed(2):'',r.pct!=null?r.pct.toFixed(2):'',r.score!=null?Math.round(r.score):'',r.degree,r.grade,r.vScore!=null?r.vScore:'',r.hcw,r.kph,r.yg!=null?r.yg.toFixed(2):'',r.notes].map(csvCell).join(','))});
   return out.join('\n')}
 var DL=null,CDB=null,CAS=null,cloudErr='';
 try{if(window.claude&&claude.use){claude.use('db').then(function(d){CDB=d}).catch(function(){});claude.use('assets').then(function(d){CAS=d}).catch(function(){})}}catch(e){}
@@ -496,7 +509,7 @@ async function annotate(rec){
   if(rec.cal&&rec.cal.pts&&rec.cal.pts.length>=2){x.strokeStyle='#00d8ff';x.lineWidth=lw;path(rec.cal.pts.length===4?orderQuad(rec.cal.pts):rec.cal.pts,rec.cal.pts.length===4);x.stroke()}
   if(rec.poly&&rec.poly.length>2){path(rec.poly,true);x.fillStyle='rgba(255,230,0,.12)';x.fill();x.strokeStyle='#ffe600';x.lineWidth=lw;x.stroke()}
   if(rec.fatPts&&rec.fatPts.length===2){x.strokeStyle='#ff3c3c';x.lineWidth=lw*1.3;path(rec.fatPts,false);x.stroke()}
-  var fs=Math.round(c.width/38),lines=[(rec.carcass||'No ID')+(rec.side?' '+rec.side:'')+'   '+rec.ts.slice(0,16).replace('T',' '),
+  var fs=Math.round(c.width/38),lines=[(rec.carcass||rec.eid||'No ID')+(rec.side?' '+rec.side:'')+'   '+rec.ts.slice(0,16).replace('T',' '),
     'REA '+fmt(rec.rea,1)+' sq in   Fat '+fmt(rec.fat,2)+' in',
     'Marbling est '+(rec.score!=null?Math.round(rec.score)+' '+rec.degree:'-')+'   '+(rec.grade||'-')+' (house estimate)'];
   x.fillStyle='rgba(0,0,0,.62)';x.fillRect(0,0,c.width,fs*3.6);x.fillStyle='#fff';x.font='bold '+fs+'px sans-serif';x.textBaseline='top';
@@ -513,9 +526,9 @@ async function renderRecs(){
     var d=document.createElement('div');d.className='rec';
     var im=document.createElement('img');if(r.photo){var u=URL.createObjectURL(r.photo);urls.push(u);im.src=u}else if(r.photoId){im.src='/_blob/'+r.photoId}d.appendChild(im);
     var b=document.createElement('div');b.className='b';
-    var t=document.createElement('b');t.textContent='#'+r.id+'  '+(r.carcass||'No ID')+(r.side?' '+r.side:'');b.appendChild(t);
+    var t=document.createElement('b');t.textContent='#'+r.id+'  '+(r.carcass||r.eid||'No ID')+(r.side?' '+r.side:'');b.appendChild(t);
     var s=document.createElement('div');s.className='mut';s.textContent='REA '+fmt(r.rea,1)+' sq in, fat '+fmt(r.fat,2)+' in, marbling '+(r.score!=null?Math.round(r.score):'-')+(r.grade?' ('+r.grade+')':'')+(r.vScore!=null?', observed '+r.vScore:'');b.appendChild(s);
-    var bp=document.createElement('button');bp.textContent='Save photo';bp.onclick=async function(){var bl=await annotate(r);saveFile((r.carcass||'ribeye')+'_'+r.id+'.jpg',bl)};b.appendChild(bp);
+    var bp=document.createElement('button');bp.textContent='Save photo';bp.onclick=async function(){var bl=await annotate(r);saveFile((r.carcass||r.eid||'ribeye')+'_'+r.id+'.jpg',bl)};b.appendChild(bp);
     var bd=document.createElement('button');bd.textContent='Delete';bd.onclick=async function(){if(bd.dataset.sure){await dbDel(r.id,r.uid);renderRecs()}else{bd.dataset.sure=1;bd.textContent='Tap again to delete';setTimeout(function(){bd.dataset.sure='';bd.textContent='Delete'},3000)}};b.appendChild(bd);
     d.appendChild(b);box.appendChild(d)});
   var csv=await makeCsv(),body=csv.length>7000?csv.slice(0,7000)+'\n(cut off: use Download CSV or Copy CSV for the rest)':csv;
@@ -552,12 +565,12 @@ $('sens').addEventListener('input',function(){S.tOff=(+this.value)/100;classify(
 $('showFleck').onchange=draw;
 ['hcw','kph'].forEach(function(id){$(id).addEventListener('input',renderResults)});
 $('bSave').onclick=saveRec;
-$('bNext').onclick=function(){S.img=null;S.blob=null;S.cal.pts=[];S.H=null;S.poly=[];S.guide=[];S.fat=[];S.an=null;S.tOff=0;$('sens').value=0;['vDeg','vScore','hcw','notes'].forEach(function(i){$(i).value=''});$('carcass').value='';$('side').value='';goStep('photo');draw()};
+$('bNext').onclick=function(){S.img=null;S.blob=null;S.cal.pts=[];S.H=null;S.poly=[];S.guide=[];S.fat=[];S.an=null;S.tOff=0;$('sens').value=0;['vDeg','vScore','hcw','notes'].forEach(function(i){$(i).value=''});$('carcass').value='';$('lotIn').value='';$('pick').value='';showOther();fillPick(false);$('side').value='';goStep('photo');draw()};
 $('bCsv').onclick=async function(){var c=await makeCsv();saveFile('ribeye_records_'+new Date().toISOString().slice(0,10)+'.csv',c)};
 $('bCopy').onclick=async function(){var c=await makeCsv(),box=$('csvBox');box.value=c;box.classList.remove('hidden');
   try{await navigator.clipboard.writeText(c);toast('CSV copied')}catch(e){box.focus();box.select();toast('Select the text below and copy it')}};
 $('bFit2').onclick=fitCal;$('bFitReset').onclick=function(){try{localStorage.removeItem('rg_mcal')}catch(e){}toast('Calibration reset');renderRecs()};
-window.addEventListener('resize',resizeCanvas);
+window.addEventListener('resize',resizeCanvas);fillPick(false);
 openDB().then(function(){goStep('photo');resizeCanvas()});
 goStep('photo');resizeCanvas();
 window.__S=S;
